@@ -21,6 +21,8 @@ async function createMaskTexture(device: Device, src: string) {
 
   const texture = device.createTexture({
     data: image,
+    width: image.naturalWidth,
+    height: image.naturalHeight,
   });
 
   return texture;

@@ -24,6 +24,8 @@ export const maskTextureModule: ShaderModule = {
 };
 
 export class CustomBitmapLayer extends BitmapLayer<CustomBitmapLayerProps> {
+  static layerName = "CustomBitmapLayer";
+
   draw(opts: unknown) {
     const { model } = this.state;
     const uniforms = this.props.customUniforms;

@@ -72,13 +72,13 @@ const SearchBox = () => {
     >
       <div className="relative">
         <input
-          className=" w-full leading-none bg-white placeholder:text-slate-400 text-slate-700 rounded-md pl-3 pr-16 py-2 transition duration-300 ease focus:outline-none focus:border-slate-400 hover:border-slate-300 shadow-sm"
+          className=" w-full leading-none bg-white placeholder:text-slate-400 text-slate-700 rounded-md pl-3 pr-16 py-2 transition duration-300 ease focus:outline-hidden focus:border-slate-400 hover:border-slate-300 shadow-xs"
           placeholder="Location search, sort of working..."
           onChange={(e) => setSearchTerm(e.target.value)}
           ref={inputRef}
         />
         <button
-          className="absolute top-1 right-1 flex items-center rounded bg-slate-800 py-1 px-2.5 border border-transparent text-center text-sm text-white transition-all shadow-sm hover:shadow focus:bg-slate-700 focus:shadow-none active:bg-slate-700 hover:bg-slate-700 active:shadow-none disabled:pointer-events-none disabled:opacity-50 disabled:shadow-none"
+          className="absolute top-1 right-1 flex items-center rounded-sm bg-slate-800 py-1 px-2.5 border border-transparent text-center text-sm text-white transition-all shadow-xs hover:shadow-sm focus:bg-slate-700 focus:shadow-none active:bg-slate-700 hover:bg-slate-700 active:shadow-none disabled:pointer-events-none disabled:opacity-50 disabled:shadow-none"
           type="button"
           disabled={true}
         >
