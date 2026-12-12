@@ -2,9 +2,13 @@ function isStillValid({
   validPeriod,
   created,
 }: {
-  validPeriod: string;
+  validPeriod: string | null;
   created: string;
 }) {
+  if (!validPeriod) {
+    return false;
+  }
+
   const createdDate = new Date(created.replace(" ", "T")); // Convert to ISO format
   const now = new Date();
 
@@ -24,7 +28,7 @@ function isStillValid({
 
 type forecast = {
   created: string;
-  validPeriod: string;
+  validPeriod: string | null;
   regionId: number;
 };
 
