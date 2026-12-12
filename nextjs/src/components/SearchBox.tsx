@@ -45,18 +45,14 @@ const SearchBox = () => {
   useEffect(() => {
     const delayDebounceFn = setTimeout(() => {
       if (searchTerm.length > 0) {
-        handleSearch(searchTerm);
+        void fetch(`/api/search?string=${searchTerm}`)
+          .then((results) => results.json())
+          .then((data) => setSearchResults(data));
       }
     }, 500);
 
     return () => clearTimeout(delayDebounceFn);
   }, [searchTerm]);
-
-  const handleSearch = async (search: string) => {
-    const results = await fetch(`/api/search?string=${search}`);
-    const data = await results.json();
-    setSearchResults(data);
-  };
 
   const handleSelect = (feature: GeocodingFeature) => {
     setHideResults(true);
