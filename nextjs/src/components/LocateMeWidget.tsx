@@ -1,81 +1,72 @@
-import type { Deck, Viewport, Widget } from "deck.gl";
-import LocateMe from "./LocateMe";
-import { createRoot, Root } from "react-dom/client";
+import { Widget } from "deck.gl";
+import type { WidgetPlacement, WidgetProps } from "@deck.gl/core";
 import { Action } from "@/reducers/actions";
 import { ActionDispatch } from "react";
 
-type LocateWidgetProps = {
-  size?: number;
+type LocateWidgetProps = WidgetProps & {
   dispatch: ActionDispatch<[action: Action]>;
+  placement?: WidgetPlacement;
+  viewId?: string | null;
 };
 
-class LocateWidget implements Widget<LocateWidgetProps> {
-  id: string;
-  root?: Root;
-  props: LocateWidgetProps;
-  viewId?: string | null = null;
-  viewports: { [id: string]: Viewport } = {};
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  deck?: Deck<any>;
+class LocateWidget extends Widget<LocateWidgetProps> {
+  static defaultProps: Required<LocateWidgetProps> = {
+    ...Widget.defaultProps,
+    id: "locate",
+    dispatch: undefined!,
+    placement: "top-left",
+    viewId: null,
+  };
+
+  className = "deck-widget-locate";
+  placement: WidgetPlacement = "top-left";
+  button?: HTMLButtonElement;
 
   constructor(props: LocateWidgetProps) {
-    this.id = "locate-widget";
-    this.props = props;
+    super(props);
+    this.setProps(this.props);
   }
 
-  //   onViewportChange(viewport: Viewport) {
-  //     // no need to update if viewport is the same
-  //     if (!viewport.equals(this.viewports[viewport.id])) {
-  //       this.viewports[viewport.id] = viewport;
-  //       this.update();
-  //     }
-  //   }
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  onAdd({ deck }: { deck: Deck<any> }) {
-    const container = document.createElement("div");
-    container.style.pointerEvents = "auto"; // allow clicks
-    this.root = createRoot(container);
-    this.deck = deck;
-    this.update();
-    return container;
+  setProps(props: Partial<LocateWidgetProps>) {
+    this.placement = props.placement ?? this.placement;
+    this.viewId = props.viewId ?? this.viewId;
+    super.setProps(props);
   }
 
-  onViewportChange(viewport: Viewport) {
-    // no need to update if viewport is the same
-    if (!viewport.equals(this.viewports[viewport.id])) {
-      this.viewports[viewport.id] = viewport;
-      this.update();
+  onRenderHTML(rootElement: HTMLElement) {
+    rootElement.style.pointerEvents = "auto";
+    if (!this.button) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "cursor-pointer";
+      button.ariaLabel = "Locate me";
+      button.style.background = "none";
+      button.style.border = "none";
+      button.style.padding = "0";
+      button.addEventListener("click", () => {
+        for (const viewId of this.viewIds) {
+          this.locateMe(viewId);
+        }
+      });
+
+      const icon = document.createElement("img");
+      icon.src = "/icons/gps.svg";
+      icon.alt = "";
+      icon.width = 27;
+      icon.height = 27;
+      button.append(icon);
+
+      rootElement.append(button);
+      this.button = button;
     }
   }
 
-  setProps() {}
-
-  private update() {
-    if (this.root) {
-      this.root.render(
-        <LocateMe
-          onClick={() => {
-            for (const viewport of Object.values(this.viewports)) {
-              this.locateMe(viewport);
-            }
-          }}
-        />
-      );
-    }
-  }
-
-  onRemove() {
-    this.deck = undefined;
-    this.root = undefined;
-  }
-
-  private locateMe(viewport: Viewport) {
+  private locateMe(viewId: string) {
     if ("geolocation" in navigator) {
       navigator.geolocation.getCurrentPosition(
         (position) => {
           const nextViewState = {
-            ...viewport,
+            ...this.getViewState(viewId),
             zoom: 13,
             pitch: 0,
             bearing: 0,
@@ -90,12 +81,7 @@ class LocateWidget implements Widget<LocateWidgetProps> {
               longitude: position.coords.longitude,
             },
           });
-          // @ts-expect-error Using private method temporary until there's a public one
-          this.deck._onViewStateChange({
-            viewId: viewport.id,
-            viewState: nextViewState,
-            interactionState: {},
-          });
+          this.setViewState(viewId, nextViewState);
         },
         () => {},
         { maximumAge: 60 * 1000 }
