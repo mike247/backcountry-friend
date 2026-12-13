@@ -63,12 +63,11 @@ const mapMeta = {
   latitude: -41.2706,
   longitude: 173.284,
   pitch: 0,
-  maxPitch: 80,
+  maxPitch: 30,
 };
 
 const TOPO_250 = "50798";
 const TOPO_50 = "50767";
-// const DEM = "51768";
 
 export const baseMap: Layer = {
   id: "globalTpop",
@@ -155,7 +154,7 @@ const satelliteLayers: DataLayer = {
   ],
 };
 
-export const shadeLayers: DataLayer = {
+const shadeLayers: DataLayer = {
   legend: {
     gradient: ["#020039", "rgba(255,255,255,0)", "#f0ff00"],
     minText: "0% Light",
@@ -235,7 +234,7 @@ export const shadeLayers: DataLayer = {
   ],
 };
 
-export const topoLayers: DataLayer = {
+const topoLayers: DataLayer = {
   layers: [
     {
       id: "250",
@@ -286,7 +285,7 @@ export type AvalancheRegion = {
   maskBounds: [number, number, number, number];
 };
 
-export const avalancheRegions: AvalancheRegion[] = [
+const avalancheRegions: AvalancheRegion[] = [
   {
     id: "mtCook",
     regionId: 7,
@@ -384,7 +383,7 @@ export type AvalancheLayer = ShaderLayer & {
   regions: AvalancheRegion[];
 };
 
-export const avalancheLayer: AvalancheLayer = {
+const avalancheLayer: AvalancheLayer = {
   id: "gpuAvalancheForecast",
   regions: avalancheRegions,
   title: "Regional Forecast",
@@ -402,7 +401,6 @@ export const avalancheLayer: AvalancheLayer = {
   },
   active: true,
   url: maptilerUrlBuilder("terrain-rgb-v2", "webp"),
-  // url: maptilerUrlBuilder("01971bf1-fd00-70c5-a202-70f8ee2dc5aa", "png"),
   meta: {
     minZoom: mapMeta.minZoom,
     maxZoom: 14,
@@ -476,7 +474,6 @@ export const shaderLayers: ShaderLayer[] = [
     },
     active: false,
     url: maptilerUrlBuilder("terrain-rgb-v2", "webp"),
-    // url: maptilerUrlBuilder("01971bf1-fd00-70c5-a202-70f8ee2dc5aa", "png"),
     meta: {
       minZoom: mapMeta.minZoom,
       maxZoom: 14,
@@ -549,7 +546,6 @@ export const shaderLayers: ShaderLayer[] = [
     },
     active: false,
     url: maptilerUrlBuilder("terrain-rgb-v2", "webp"),
-    // url: maptilerUrlBuilder("01971bf1-fd00-70c5-a202-70f8ee2dc5aa", "png"),
     meta: {
       minZoom: mapMeta.minZoom,
       maxZoom: 14,
@@ -597,7 +593,7 @@ export const shaderLayers: ShaderLayer[] = [
   },
 ];
 
-export type UserData = {
+type UserData = {
   position: {
     latitude: number;
     longitude: number;
@@ -638,7 +634,6 @@ export type MapConfig = {
   baseMap: Layer;
   baseLayers: Layer[];
   dataLayers: {
-    // slopeLayers: DataLayer;
     shadeLayers: DataLayer;
   };
   shaderLayers: ShaderLayer[];
@@ -675,7 +670,6 @@ export const initialMap: MapConfig = {
   baseLayers: [...satelliteLayers.layers, ...topoLayers.layers],
   dataLayers: {
     shadeLayers,
-    // slopeLayers,
   },
   shaderLayers,
   avalancheLayer,

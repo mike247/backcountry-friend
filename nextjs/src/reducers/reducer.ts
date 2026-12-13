@@ -37,18 +37,12 @@ export const mapReducer = (map: MapConfig, action: Action) => {
         },
       };
 
-      // Eco - remove layers not actively looked at
       const activeLayers = Object.entries(map.dataLayers).reduce<Layer[]>(
         (al, [, dataLayer]) => {
           return al.concat(dataLayer.layers.filter((layer) => layer.active));
         },
         []
       );
-
-      // Hybrid - keep layers not actively looked at but selected running
-      // const activeLayers = map.activeLayers.concat(
-      //   map.dataLayers[dataLayer].layers.filter((layer) => layer.id === id)
-      // );
 
       return {
         ...map,
@@ -61,7 +55,7 @@ export const mapReducer = (map: MapConfig, action: Action) => {
         ...map,
         searchResults: {
           center,
-          zoom: map.searchResults.zoom, // Not settable at the moment
+          zoom: map.searchResults.zoom,
         },
       };
     }
@@ -141,11 +135,6 @@ export const mapReducer = (map: MapConfig, action: Action) => {
     }
     case "updateShader": {
       const { id: updatedId, active } = action.payload;
-
-      // Hybrid - keep layers not actively looked at but selected running
-      // const activeLayers = map.activeLayers.concat(
-      //   map.dataLayers[dataLayer].layers.filter((layer) => layer.id === id)
-      // );
 
       const activeShaders = active
         ? map.activeShaders.concat([updatedId])

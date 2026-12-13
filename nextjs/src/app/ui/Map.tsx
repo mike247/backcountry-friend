@@ -1,7 +1,5 @@
 "use client";
-// import NavBar from "../../components/NavBar.tsx";
 import MapControl from "../../components/MapControl.tsx";
-// import MapLegend from "../components/MapLegend.tsx";
 import dynamic from "next/dynamic";
 import { useReducer } from "react";
 import { initialMap } from "../../reducers/state.ts";
@@ -19,7 +17,6 @@ export default function Map({ forecast }: { forecast: Forecast[] }) {
   return (
     <MapContext.Provider value={{ map, dispatch }}>
       <div className="flex flex-col h-screen">
-        {/* <NavBar /> */}
         <div className="flex-grow">
           <DynamicMap />
           <MapControl />
