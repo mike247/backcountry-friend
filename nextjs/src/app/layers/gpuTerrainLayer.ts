@@ -265,7 +265,6 @@ class StyledTerrainMeshLayer extends SimpleMeshLayer<
     if (!model) return;
 
     const { terrainStyle } = this.props;
-    console.log(terrainStyle)
     if (terrainStyle.slopeEnabled === 1 || terrainStyle.avalancheEnabled === 1) {
       model.shaderInputs.setProps({
         terrainStyle,

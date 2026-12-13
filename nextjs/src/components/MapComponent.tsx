@@ -85,33 +85,6 @@ const MapComponent = () => {
     latestViewState.current = map.viewState;
   }, [map.viewState]);
 
-  // useEffect(() => {
-  //   function updateUserPosition() {
-  //     if (navigator.geolocation) {
-  //       navigator.geolocation.getCurrentPosition((pos) => {
-  //         dispatch({
-  //           type: "updateUserPosition",
-  //           payload: {
-  //             latitude: pos.coords.latitude,
-  //             longitude: pos.coords.longitude,
-  //           },
-  //         });
-  //         // Optionally send to backend here
-  //         // fetch('/api/location', { method: 'POST', body: JSON.stringify({ lat, lng }) })
-  //       });
-  //     } else {
-  //       // Do something useful
-  //     }
-  //   }
-
-  //   // Run once on mount
-  //   updateUserPosition();
-  //   // Then set interval
-  //   const intervalId = setInterval(updateUserPosition, 60 * 1000);
-
-  //   // Cleanup on unmount
-  //   return () => clearInterval(intervalId);
-  // }, [dispatch]);
 
   // Only update `viewState` when 3D mode changes
   useEffect(() => {
@@ -225,12 +198,21 @@ const MapComponent = () => {
     avalancheState,
   ]);
 
-  // const handleClick = ({ coordinate }: PickingInfo) => {
-  //   if (coordinate) {
-  //     const [lng, lat] = coordinate;
-  //     computeStuff(lat, lng);
-  //   }
-  // };
+
+  // console.log([
+  //       ...baseLayers,
+  //       ...dataLayers,
+  //       ...(map.threeDimensions ? [terrainLayer] : []),
+  //       ...shaderLayers,
+  //       ...(map.avalancheLayer.active &&
+  //       avalancheState.threeDimensions === map.threeDimensions
+  //         ? avalancheState.layers
+  //         : []),
+  //       UserLayer({
+  //         lng: map.user.position.longitude,
+  //         lat: map.user.position.latitude,
+  //       }),
+  //     ])
 
   return (
     <DeckGL
@@ -266,6 +248,26 @@ const MapComponent = () => {
           lat: map.user.position.latitude,
         }),
       ]}
+       onAfterRender={() => {
+        // Turn on to debug layers
+
+        // const allLayers = deckRef.current?.deck?.layerManager?.getLayers() ?? [];
+        
+        // // Primitive layers (non-composite) that are visible
+        // const drawn = allLayers.filter(
+        //   (layer) => !layer.isComposite && layer.props.visible
+        // );
+
+        // console.log(`Drawn: ${drawn.length} / Total expanded: ${allLayers.length}`);
+        // console.table(
+        //   drawn.map((l) => ({
+        //     id: l.id,
+        //     type: l.constructor.layerName,
+        //     parent: l.parent?.id ?? 'root',
+        //     loaded: l.isLoaded,
+        //   }))
+        // );
+     }}
       widgets={[
         new ZoomWidget({}),
         new CompassWidget({}),

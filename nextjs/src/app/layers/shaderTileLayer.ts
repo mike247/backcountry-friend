@@ -49,7 +49,7 @@ export const shaderTilelayer = ({
   avalancheUniforms?: AvalancheUniformProps | undefined;
 }) => {
   return new TileLayer({
-    id: id + threeDimensions,
+    id: id,
     data,
     minZoom,
     maxZoom,
@@ -65,8 +65,10 @@ export const shaderTilelayer = ({
       const tileHeight = data?.height ?? 512;
       const [[, minLat], [, maxLat]] = bb;
       const centerLat = (minLat + maxLat) / 2;
-      const metersPerPixel = getMetersPerPixel(centerLat, tile.zoom); // rough, assumes near equator
-
+      const pixelSize: [number, number] = [
+        getMetersPerPixel(centerLat, tile.index.z, tileWidth),
+        getMetersPerPixel(centerLat, tile.index.z, tileHeight),
+      ];
       const tileBounds: [number, number, number, number] = [
         ...lngLatToWorld(bb[0]),
         ...lngLatToWorld(bb[1]),
@@ -86,7 +88,7 @@ export const shaderTilelayer = ({
         image: data,
         extensions: threeDimensions ? [new TerrainExtension()] : [],
         customUniforms: {
-          pixelSize: [metersPerPixel, metersPerPixel],
+          pixelSize,
           textureSize: [tileWidth, tileHeight],
           opacity: shaderProps.opacity,
           cutoffElevation: shaderProps.cutoffElevation,

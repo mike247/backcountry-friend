@@ -14,11 +14,15 @@ export const slopeModule = {
     return (a < 0.0 ? 360.0 + a : a);
   }
 
-  float calculateSlope(float elevationX, float elevationY, vec2 pixelSize) {
-    return degrees(atan(sqrt(
-      pow(elevationX / pixelSize.x, 2.0) + 
-      pow(elevationY / pixelSize.y, 2.0)
-    )));
+  float calculateSlope(
+    float elevationX,
+    float elevationY,
+    vec2 pixelSize
+  ) {
+      vec2 gradient = vec2(elevationX, elevationY)
+          / (2.0 * pixelSize);
+
+      return degrees(atan(length(gradient)));
   }
 
   vec4 slopeColor(float slope, float elevation) {
