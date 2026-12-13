@@ -15,7 +15,7 @@ type TileImage = {
   height: number;
 };
 
-type PreparedRegion = {
+export type PreparedAvalancheRegion = {
   region: AvalancheRegion;
   texture: Texture;
   avalancheUniforms: AvalancheUniformProps;
@@ -197,7 +197,33 @@ const generateAvalancheLayers = async ({
     shaderProps[key] = avalancheLayer.sliders[key].value;
   });
 
-  const preparedRegions: PreparedRegion[] = await Promise.all(
+  const preparedRegions = await prepareAvalancheRegions({
+    device,
+    avalancheLayer,
+    forecast,
+    signal,
+  });
+
+  return createAvalancheLayers({
+    threeDimensions,
+    avalancheLayer,
+    preparedRegions,
+    shaderProps,
+  });
+};
+
+export const prepareAvalancheRegions = async ({
+  device,
+  avalancheLayer,
+  forecast,
+  signal,
+}: {
+  device: Device;
+  avalancheLayer: AvalancheLayer;
+  forecast: Forecast[];
+  signal?: AbortSignal;
+}): Promise<PreparedAvalancheRegion[]> => {
+  return Promise.all(
     avalancheLayer.regions.map(async (region) => {
       const regionForecast = forecast.find(
         (item) => item.regionId === region.regionId
@@ -240,7 +266,19 @@ const generateAvalancheLayers = async ({
       };
     })
   );
+};
 
+export const createAvalancheLayers = ({
+  threeDimensions,
+  avalancheLayer,
+  preparedRegions,
+  shaderProps,
+}: {
+  threeDimensions: boolean;
+  avalancheLayer: AvalancheLayer;
+  preparedRegions: PreparedAvalancheRegion[];
+  shaderProps: { [key: string]: number };
+}) => {
   const shader = shaderLookup[avalancheLayer.id](shaderProps);
   const terrainExtensions = threeDimensions ? [new TerrainExtension()] : [];
   const terrain = new TileLayer<TileImage>({
@@ -296,32 +334,35 @@ const generateAvalancheLayers = async ({
     },
   });
 
-  const polygons = preparedRegions.map(({ region, maximumLikelihood }) => {
-    const polygon = new PolygonLayer<{
+  const polygons = createAvalanchePolygons(preparedRegions, threeDimensions);
+
+  return [terrain, ...polygons];
+};
+
+export const createAvalanchePolygons = (
+  preparedRegions: PreparedAvalancheRegion[],
+  threeDimensions: boolean
+) => {
+  const terrainExtensions = threeDimensions ? [new TerrainExtension()] : [];
+
+  return preparedRegions.map(({ region, maximumLikelihood }) => {
+    return new PolygonLayer<{
       points: [longitude: number, latitude: number][];
     }>({
       id: region.id + "-polygon" + threeDimensions,
-      data: [
-        {
-          points: region.bounds,
-        },
-      ],
-      getPolygon: (d) => d.points,
+      data: [{ points: region.bounds }],
+      getPolygon: (item) => item.points,
       getLineColor: likelihoodColor[maximumLikelihood].map(
         (color) => color * 255
-      ) as [number, number, number], // TODO Tidy up types
+      ) as [number, number, number],
       filled: false,
       getLineWidth: 5,
       stroked: true,
       lineWidthUnits: "pixels",
       extensions: terrainExtensions,
-      opacity: 1.0,
+      opacity: 1,
     });
-
-    return polygon;
   });
-
-  return [terrain, ...polygons];
 };
 
 export default generateAvalancheLayers;

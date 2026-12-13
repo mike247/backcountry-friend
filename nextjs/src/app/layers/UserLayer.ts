@@ -13,9 +13,7 @@ const UserLayer = ({ lng, lat }: { lng: number; lat: number }) => {
     getPosition: (d) => {
       return [d.lng, d.lat];
     },
-    onClick: (p) => {
-      console.log(p, "here");
-    },
+    pickable: false,
     sizeScale: 1,
     getSize: () => 35,
     getColor: [255, 0, 0],
