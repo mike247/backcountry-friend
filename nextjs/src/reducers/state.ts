@@ -87,6 +87,7 @@ export type Layer = {
   title: string;
   hideOn3d?: boolean;
   id: string;
+  tileSize?: number,
   control?: {
     icon: string;
     alt: string;
@@ -240,6 +241,7 @@ export const topoLayers: DataLayer = {
       id: "250",
       title: "Topo250",
       url: linzUrlBuilder(TOPO_250),
+      tileSize: 256,
       active: false,
       meta: {
         ...baseMapMeta,
@@ -258,6 +260,7 @@ export const topoLayers: DataLayer = {
       id: "50",
       title: "Topo50",
       active: false,
+      tileSize: 256,
       url: linzUrlBuilder(TOPO_50),
       meta: {
         ...baseMapMeta,
