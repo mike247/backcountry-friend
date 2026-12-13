@@ -1,19 +1,9 @@
-import { PolygonLayer, TileLayer } from "deck.gl";
-import { COORDINATE_SYSTEM } from "@deck.gl/core";
+import { PolygonLayer } from "deck.gl";
 import { _TerrainExtension as TerrainExtension } from "@deck.gl/extensions";
 import { Device, Texture } from "@luma.gl/core";
-import { lngLatToWorld } from "@math.gl/web-mercator";
 import { AvalancheLayer, AvalancheRegion } from "@/reducers/state";
-import shaderLookup from "../shaders/shaderLookup";
 import { Forecast } from "@/reducers/forecastTypes";
 import { AvalancheUniformProps } from "../shaders/uniforms";
-import { CustomBitmapLayer } from "./customBitmapLayer";
-import { slopeModule } from "../shaders/slopeShader";
-
-type TileImage = {
-  width: number;
-  height: number;
-};
 
 export type PreparedAvalancheRegion = {
   region: AvalancheRegion;
@@ -109,17 +99,6 @@ function getMetersPerPixel(latitude: number, zoom: number): number {
   );
 }
 
-function boundsIntersect(
-  tileBounds: [number, number, number, number],
-  maskBounds: [number, number, number, number]
-) {
-  return (
-    tileBounds[0] < maskBounds[2] &&
-    tileBounds[2] > maskBounds[0] &&
-    tileBounds[1] < maskBounds[3] &&
-    tileBounds[3] > maskBounds[1]
-  );
-}
 
 const likelihoodColor: {
   0: [number, number, number];
@@ -179,39 +158,6 @@ const consolidateForecasts = (regionForecast: Forecast | undefined) => {
   return consolidatedForecast;
 };
 
-const generateAvalancheLayers = async ({
-  threeDimensions,
-  device,
-  avalancheLayer,
-  forecast,
-  signal,
-}: {
-  threeDimensions: boolean;
-  device: Device;
-  avalancheLayer: AvalancheLayer;
-  forecast: Forecast[];
-  signal?: AbortSignal;
-}) => {
-  const shaderProps: { [key: string]: number } = {};
-  Object.keys(avalancheLayer.sliders).forEach((key) => {
-    shaderProps[key] = avalancheLayer.sliders[key].value;
-  });
-
-  const preparedRegions = await prepareAvalancheRegions({
-    device,
-    avalancheLayer,
-    forecast,
-    signal,
-  });
-
-  return createAvalancheLayers({
-    threeDimensions,
-    avalancheLayer,
-    preparedRegions,
-    shaderProps,
-  });
-};
-
 export const prepareAvalancheRegions = async ({
   device,
   avalancheLayer,
@@ -268,77 +214,6 @@ export const prepareAvalancheRegions = async ({
   );
 };
 
-export const createAvalancheLayers = ({
-  threeDimensions,
-  avalancheLayer,
-  preparedRegions,
-  shaderProps,
-}: {
-  threeDimensions: boolean;
-  avalancheLayer: AvalancheLayer;
-  preparedRegions: PreparedAvalancheRegion[];
-  shaderProps: { [key: string]: number };
-}) => {
-  const shader = shaderLookup[avalancheLayer.id](shaderProps);
-  const terrainExtensions = threeDimensions ? [new TerrainExtension()] : [];
-  const terrain = new TileLayer<TileImage>({
-    id: `${avalancheLayer.id}-terrain-${threeDimensions}`,
-    data: avalancheLayer.url,
-    minZoom: avalancheLayer.meta.minZoom,
-    maxZoom: avalancheLayer.meta.maxZoom,
-    opacity: 1,
-    tileSize: 512,
-    visible: avalancheLayer.active,
-    extensions: terrainExtensions,
-    renderSubLayers: ({ tile, data, id }) => {
-      if (!data) return null;
-
-      const { boundingBox } = tile;
-      const [[, minLatitude], [, maxLatitude]] = boundingBox;
-      const centerLatitude = (minLatitude + maxLatitude) / 2;
-      const metersPerPixel = getMetersPerPixel(centerLatitude, tile.zoom);
-      const tileBounds: [number, number, number, number] = [
-        ...lngLatToWorld(boundingBox[0]),
-        ...lngLatToWorld(boundingBox[1]),
-      ];
-
-      return preparedRegions
-        .filter(({ region }) => boundsIntersect(tileBounds, region.maskBounds))
-        .map(({ region, texture, avalancheUniforms }) => {
-          return new CustomBitmapLayer({
-            id: `${id}-${region.id}`,
-            _imageCoordinateSystem: COORDINATE_SYSTEM.CARTESIAN,
-            image: data,
-            extensions: terrainExtensions,
-            customUniforms: {
-              pixelSize: [metersPerPixel, metersPerPixel],
-              textureSize: [data.width, data.height],
-              opacity: shaderProps.opacity,
-              cutoffElevation: shaderProps.cutoffElevation,
-              cutoffAngle: shaderProps.cutoffAngle,
-              tileBounds,
-              maskBounds: region.maskBounds,
-            },
-            avalancheUniforms,
-            texture,
-            bounds: [
-              boundingBox[0][0],
-              boundingBox[0][1],
-              boundingBox[1][0],
-              boundingBox[1][1],
-            ],
-            module: slopeModule,
-            shader,
-          });
-        });
-    },
-  });
-
-  const polygons = createAvalanchePolygons(preparedRegions, threeDimensions);
-
-  return [terrain, ...polygons];
-};
-
 export const createAvalanchePolygons = (
   preparedRegions: PreparedAvalancheRegion[],
   threeDimensions: boolean
@@ -365,4 +240,3 @@ export const createAvalanchePolygons = (
   });
 };
 
-export default generateAvalancheLayers;

@@ -6,9 +6,7 @@ import {
   _Tile2DHeader as Tile2DHeader,
 } from "@deck.gl/geo-layers";
 import type { TerrainLayerProps, TileLayerProps } from "@deck.gl/geo-layers";
-import {
-  SimpleMeshLayer,
-} from "@deck.gl/mesh-layers";
+import { SimpleMeshLayer } from "@deck.gl/mesh-layers";
 import type { SimpleMeshLayerProps } from "@deck.gl/mesh-layers";
 import type { ShaderModule, UniformTypes } from "@luma.gl/shadertools";
 import type { MeshAttributes } from "@loaders.gl/schema";
@@ -18,8 +16,20 @@ import {
   avalanceUniformModule,
   AvalancheUniformProps,
 } from "../shaders/uniforms";
-import { ELEVATION_DECODER, maptilerUrlBuilder } from "@/reducers/utils";
 import { PreparedAvalancheRegion } from "./avalancheLayers";
+
+const MAPTERHORN_ELEVATION_URL =
+  "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp";
+
+const MAPTERHORN_ELEVATION_DECODER = {
+  rScaler: 256,
+  gScaler: 1,
+  bScaler: 1 / 256,
+  offset: -32768,
+};
+
+const DUMMY_DATA = [1];
+const EMPTY_FORECAST_REGIONS: PreparedAvalancheRegion[] = [];
 
 type TerrainStyleUniformProps = {
   slopeEnabled: number;
@@ -31,6 +41,8 @@ type TerrainStyleUniformProps = {
   forecastOnly: number;
   forecastOpacity: number;
   maskBounds: [number, number, number, number];
+  demTileMeters: number;
+  demDecoder: [number, number, number, number];
 };
 
 const terrainStyleUniforms = `\
@@ -44,13 +56,22 @@ const terrainStyleUniforms = `\
     float forecastOnly;
     float forecastOpacity;
     vec4 maskBounds;
+    float demTileMeters;
+    vec4 demDecoder;
   } terrainStyle;
 `;
 
 const terrainStyleModule = {
   name: "terrainStyle",
-  vs: `${terrainStyleUniforms}\n out float terrainElevation;\n out vec3 terrainCommonPosition;\n out vec2 terrainAbsolutePosition;`,
-  fs: `${terrainStyleUniforms}\n in float terrainElevation;\n in vec3 terrainCommonPosition;\n in vec2 terrainAbsolutePosition;\n uniform sampler2D forecastMaskTexture;`,
+  vs: `${terrainStyleUniforms}
+    out vec2 terrainAbsolutePosition;
+  `,
+  fs: `${terrainStyleUniforms}
+    in vec2 terrainAbsolutePosition;
+    // Declare the base mesh sampler before luma.gl assembles the hook.
+    uniform highp sampler2D sampler;
+    uniform sampler2D forecastMaskTexture;
+  `,
   uniformTypes: {
     slopeEnabled: "f32",
     slopeOpacity: "f32",
@@ -61,14 +82,60 @@ const terrainStyleModule = {
     forecastOnly: "f32",
     forecastOpacity: "f32",
     maskBounds: "vec4<f32>",
+    demTileMeters: "f32",
+    demDecoder: "vec4<f32>",
   } as const satisfies UniformTypes<TerrainStyleUniformProps>,
   inject: {
     "vs:#main-end": `
-      terrainElevation = positions.z;
-      terrainCommonPosition = position_commonspace.xyz;
       terrainAbsolutePosition = position_commonspace.xy + project.commonOrigin.xy;
     `,
     "fs:#decl": `
+      struct TerrainSample {
+        float elevation;
+        float slope;
+        float aspect;
+      };
+
+      float decodeTerrainElevation(vec3 rgb) {
+        return dot(rgb * 255.0, terrainStyle.demDecoder.xyz)
+          + terrainStyle.demDecoder.w;
+      }
+
+      float sampleTerrainElevation(highp sampler2D dem, vec2 uv) {
+        // Sample the base DEM level regardless of camera pitch or zoom.
+        return decodeTerrainElevation(textureLod(dem, uv, 0.0).rgb);
+      }
+
+      TerrainSample sampleTerrainDEM(highp sampler2D dem, vec2 uv) {
+        vec2 dimensions = vec2(textureSize(dem, 0));
+        vec2 texelSize = 1.0 / dimensions;
+        vec2 pixelSize = terrainStyle.demTileMeters / dimensions;
+
+        float center = sampleTerrainElevation(dem, uv);
+        float left = sampleTerrainElevation(dem, uv - vec2(texelSize.x, 0.0));
+        float right = sampleTerrainElevation(dem, uv + vec2(texelSize.x, 0.0));
+        float up = sampleTerrainElevation(dem, uv - vec2(0.0, texelSize.y));
+        float down = sampleTerrainElevation(dem, uv + vec2(0.0, texelSize.y));
+
+        // Same central-difference calculation as the corrected 2D shader.
+        vec2 gradient = vec2(right - left, down - up) / (2.0 * pixelSize);
+        float magnitude = length(gradient);
+        float slope = degrees(atan(magnitude));
+
+        // Terrain UV coordinates increase eastward and southward.
+        // The aspect is the downhill compass bearing, not the uphill gradient.
+        float aspect = -1.0;
+        if (magnitude > 0.000001) {
+          if (gradient.y == 0.0) {
+            aspect = gradient.x < 0.0 ? 90.0 : 270.0;
+          } else {
+            aspect = mod(degrees(atan(-gradient.x, gradient.y)) + 360.0, 360.0);
+          }
+        }
+
+        return TerrainSample(center, slope, aspect);
+      }
+
       vec4 applyTerrainOverlay(vec4 baseColor, vec4 overlayColor) {
         float alpha = overlayColor.a + baseColor.a * (1.0 - overlayColor.a);
         if (alpha <= 0.0) return vec4(0.0);
@@ -165,30 +232,33 @@ const terrainStyleModule = {
     "fs:DECKGL_FILTER_COLOR": {
       order: 100,
       injection: `
-      vec3 terrainNormal = normalize(cross(
-        dFdx(terrainCommonPosition),
-        dFdy(terrainCommonPosition)
-      ));
-      float terrainSlope = degrees(acos(clamp(abs(terrainNormal.z), 0.0, 1.0)));
+      if (!simpleMesh.hasTexture) discard;
 
+      // Reject pixels outside the forecast mask before sampling the DEM.
       if (terrainStyle.forecastOnly > 0.5) {
         vec2 maskSize = terrainStyle.maskBounds.zw - terrainStyle.maskBounds.xy;
+        if (any(lessThanEqual(maskSize, vec2(0.0)))) discard;
+
         vec2 maskUV = (terrainAbsolutePosition - terrainStyle.maskBounds.xy) / maskSize;
         bool insideMask = all(greaterThanEqual(maskUV, vec2(0.0))) && all(lessThanEqual(maskUV, vec2(1.0)));
         if (!insideMask || texture(forecastMaskTexture, maskUV).r < 0.5) discard;
+      }
 
-        float terrainAspect = degrees(atan(terrainNormal.x, terrainNormal.y));
-        if (terrainAspect < 0.0) terrainAspect += 360.0;
-        vec3 forecastColor = terrainAspectColor(terrainElevation, terrainAspect);
+      // SimpleMeshLayer supplies the DEM texture and interpolated mesh UVs.
+      TerrainSample terrain = sampleTerrainDEM(sampler, geometry.uv);
+
+      if (terrainStyle.forecastOnly > 0.5) {
+        if (terrain.aspect < 0.0) discard;
+        vec3 forecastColor = terrainAspectColor(terrain.elevation, terrain.aspect);
         if (!terrainHasData(forecastColor)) discard;
         color = vec4(forecastColor, terrainStyle.forecastOpacity);
       } else {
         vec4 terrainOverlay = vec4(0.0);
         if (terrainStyle.slopeEnabled > 0.5) {
-          terrainOverlay = applyTerrainOverlay(terrainOverlay, terrainSlopeColor(terrainSlope, terrainElevation));
+          terrainOverlay = applyTerrainOverlay(terrainOverlay, terrainSlopeColor(terrain.slope, terrain.elevation));
         }
         if (terrainStyle.avalancheEnabled > 0.5) {
-          terrainOverlay = applyTerrainOverlay(terrainOverlay, terrainAvalancheColor(terrainSlope));
+          terrainOverlay = applyTerrainOverlay(terrainOverlay, terrainAvalancheColor(terrain.slope));
         }
         if (terrainOverlay.a <= 0.0) discard;
         color = terrainOverlay;
@@ -246,6 +316,9 @@ class StyledTerrainMeshLayer extends SimpleMeshLayer<
     const shaders = super.getShaders();
     return {
       ...shaders,
+      // Move this declaration into terrainStyleModule.fs so it is visible
+      // to DECKGL_FILTER_COLOR. Keep the original sampler name and binding.
+      fs: shaders.fs.replace(/uniform\s+(?:(?:lowp|mediump|highp)\s+)?sampler2D\s+sampler\s*;/, ""),
       modules: [
         ...(shaders.modules ?? []),
         terrainStyleModule,
@@ -299,18 +372,61 @@ type TerrainTileData = [
 ];
 
 type GpuTerrainExtraProps = {
+  threeDimensions: boolean;
   terrainStyle: Omit<
     TerrainStyleUniformProps,
-    "forecastOnly" | "maskBounds"
+    "forecastOnly" | "maskBounds" | "demTileMeters" | "demDecoder"
   >;
   forecastRegions: PreparedAvalancheRegion[];
 };
+
+// A flat tile uses the same world-space XY and north-to-south UVs as the
+// elevated terrain mesh. Cache it per tile header to avoid recreating buffers
+// when only shader settings change.
+const flatTileMeshes = new WeakMap<object, MeshAttributes>();
+
+function getFlatTileMesh(
+  tile: object,
+  bounds: [number, number, number, number]
+): MeshAttributes {
+  const cached = flatTileMeshes.get(tile);
+  if (cached) return cached;
+
+  const [west, south, east, north] = bounds;
+  const mesh: MeshAttributes = {
+    POSITION: {
+      size: 3,
+      value: new Float32Array([
+        west, north, 0, west, south, 0, east, north, 0,
+        east, north, 0, west, south, 0, east, south, 0,
+      ]),
+    },
+    TEXCOORD_0: {
+      size: 2,
+      value: new Float32Array([
+        0, 0, 0, 1, 1, 0,
+        1, 0, 0, 1, 1, 1,
+      ]),
+    },
+    NORMAL: {
+      size: 3,
+      value: new Float32Array([
+        0, 0, 1, 0, 0, 1, 0, 0, 1,
+        0, 0, 1, 0, 0, 1, 0, 0, 1,
+      ]),
+    },
+  };
+
+  flatTileMeshes.set(tile, mesh);
+  return mesh;
+}
 
 class GpuTerrainLayer extends TerrainLayer<GpuTerrainExtraProps> {
   static layerName = "GpuTerrainLayer";
 
   static defaultProps = {
     ...TerrainLayer.defaultProps,
+    threeDimensions: true,
     terrainStyle: { type: "object", value: null, compare: true },
     forecastRegions: { type: "array", value: [], compare: true },
   };
@@ -331,6 +447,7 @@ class GpuTerrainLayer extends TerrainLayer<GpuTerrainExtraProps> {
         ...layer.props.updateTriggers,
         renderSubLayers: {
           ...this.props.terrainStyle,
+          threeDimensions: this.props.threeDimensions,
           forecastRegions: this.props.forecastRegions,
         },
       },
@@ -346,13 +463,28 @@ class GpuTerrainLayer extends TerrainLayer<GpuTerrainExtraProps> {
       tile: Tile2DHeader<TerrainTileData>;
     }
   ) {
-    const [mesh] = props.data;
-    if (!mesh) return null;
+    if (!props.data) return null;
+    const [mesh, demTexture] = props.data;
+    const { threeDimensions } = this.props;
+    if (threeDimensions && !mesh) return null;
 
     const boundingBox = props.tile.boundingBox as [
       [number, number],
       [number, number],
     ];
+    // Ground width of this source tile at its centre latitude, matching the 2D shader.
+    const centerLat = (boundingBox[0][1] + boundingBox[1][1]) / 2;
+    const demTileMeters =
+      (40075016.686 * Math.cos(centerLat * Math.PI / 180)) /
+      Math.pow(2, props.tile.index.z);
+    const decoder = this.props.elevationDecoder;
+    const demDecoder: [number, number, number, number] = [
+      decoder.rScaler,
+      decoder.gScaler,
+      decoder.bScaler,
+      decoder.offset,
+    ];
+
     const tileBounds: [number, number, number, number] = [
       ...lngLatToWorld(boundingBox[0]),
       ...lngLatToWorld(boundingBox[1]),
@@ -368,34 +500,50 @@ class GpuTerrainLayer extends TerrainLayer<GpuTerrainExtraProps> {
     });
 
     const meshLayerProps = props as unknown as SimpleMeshLayerProps<unknown>;
-    const terrainSurface = new SimpleMeshLayer<unknown>(meshLayerProps, {
-      id: `${props.id}-surface`,
-      data: [1],
-      mesh,
-      _instanced: false,
-      coordinateSystem: COORDINATE_SYSTEM.CARTESIAN,
-      getPosition: () => [0, 0, 0],
-      getColor: this.props.color,
-      material: this.props.material,
-      wireframe: this.props.wireframe,
-      operation: "terrain+draw",
-    });
+    const terrainSurface = threeDimensions && mesh
+      ? new SimpleMeshLayer<unknown>(meshLayerProps, {
+          id: `${props.id}-surface`,
+          data: DUMMY_DATA,
+          mesh,
+          // The RGB DEM is data, not surface imagery.
+          texture: null as unknown as TextureSource,
+          _instanced: false,
+          coordinateSystem: COORDINATE_SYSTEM.CARTESIAN,
+          getPosition: () => [0, 0, 0],
+          getColor: this.props.color,
+          material: this.props.material,
+          wireframe: this.props.wireframe,
+          operation: "terrain+draw",
+        })
+      : null;
 
     const styledTerrain =
-      this.props.terrainStyle.slopeEnabled > 0.5 ||
-      this.props.terrainStyle.avalancheEnabled > 0.5 ||
-      forecastRegions.length > 0
+      demTexture && (
+        this.props.terrainStyle.slopeEnabled > 0.5 ||
+        this.props.terrainStyle.avalancheEnabled > 0.5 ||
+        forecastRegions.length > 0
+      )
         ? new StyledTerrainMeshLayer(meshLayerProps, {
             id: `${props.id}-style`,
-            data: [1],
-            mesh,
+            data: DUMMY_DATA,
+            mesh: threeDimensions && mesh
+              ? mesh
+              : getFlatTileMesh(props.tile, tileBounds),
+            texture: demTexture,
+            textureParameters: {
+              minFilter: "linear",
+              magFilter: "linear",
+              addressModeU: "clamp-to-edge",
+              addressModeV: "clamp-to-edge",
+            },
             _instanced: false,
             coordinateSystem: COORDINATE_SYSTEM.CARTESIAN,
             getPosition: () => [0, 0, 0],
             getColor: this.props.color,
             getPolygonOffset: () => [0, -1000],
-            material: this.props.material,
-            wireframe: this.props.wireframe,
+            // Analytical colors must not inherit the terrain's flat lighting.
+            material: false,
+            wireframe: false,
             operation: "draw",
             parameters: {
               depthCompare: "less-equal",
@@ -405,6 +553,8 @@ class GpuTerrainLayer extends TerrainLayer<GpuTerrainExtraProps> {
               ...this.props.terrainStyle,
               forecastOnly: 0,
               maskBounds: [0, 0, 0, 0],
+              demTileMeters,
+              demDecoder,
             },
             forecastRegions,
           })
@@ -429,12 +579,14 @@ function getShaderSettings(
 }
 
 export const createGpuTerrainLayer = ({
+  threeDimensions,
   minZoom,
   activeShaders,
   shaderLayers,
   avalancheLayer,
   forecastRegions,
 }: {
+  threeDimensions: boolean;
   minZoom: number;
   activeShaders: string[];
   shaderLayers: ShaderLayer[];
@@ -458,18 +610,21 @@ export const createGpuTerrainLayer = ({
   };
 
   return new GpuTerrainLayer({
-    id: "3d",
+    id: "gpu-terrain",
+    threeDimensions,
     minZoom,
-    maxZoom: 14,
+    maxZoom: 16,
     tileSize: 512,
-    elevationDecoder: ELEVATION_DECODER,
-    elevationData: maptilerUrlBuilder("terrain-rgb-v2", "webp"),
+    meshMaxError: 4,
+    elevationDecoder: MAPTERHORN_ELEVATION_DECODER,
+    elevationData: MAPTERHORN_ELEVATION_URL,
+    texture: MAPTERHORN_ELEVATION_URL,
     wireframe: false,
     opacity: 1,
-    operation: "terrain",
+    operation: threeDimensions ? "terrain" : "draw",
     pickable: false,
     color: [255, 255, 255],
     terrainStyle,
-    forecastRegions: avalancheLayer.active ? forecastRegions : [],
+    forecastRegions: avalancheLayer.active ? forecastRegions : EMPTY_FORECAST_REGIONS,
   } as unknown as TerrainLayerProps & GpuTerrainExtraProps);
 };

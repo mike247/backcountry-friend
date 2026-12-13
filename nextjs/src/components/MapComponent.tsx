@@ -1,25 +1,19 @@
 import "maplibre-gl/dist/maplibre-gl.css";
-import { Layer as LayerType, ShaderLayer } from "@/reducers/state";
-import { Layer, MapView } from "deck.gl";
+import { Layer as LayerType } from "@/reducers/state";
+import { MapView } from "deck.gl";
 import { createTileLayer } from "../app/layers/2dLayers";
 import { generateEffects } from "../app/layers/effects";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { shaderTilelayer } from "../app/layers/shaderTileLayer";
-import shaderLookup from "../app/shaders/shaderLookup";
 import { DeckGL, DeckGLRef } from "@deck.gl/react";
 import { CompassWidget, ZoomWidget } from "@deck.gl/widgets";
 import debounce from "lodash.debounce";
 import "@deck.gl/widgets/stylesheet.css";
 import { Device } from "@luma.gl/core";
 import { useMapContext } from "@/reducers/context";
-import generateAvalancheLayers, {
-  createAvalanchePolygons,
-  prepareAvalancheRegions,
-  PreparedAvalancheRegion,
-} from "@/app/layers/avalancheLayers";
 import LocateMeWidget from "./LocateMeWidget";
 import UserLayer from "@/app/layers/UserLayer";
 import { createGpuTerrainLayer } from "@/app/layers/gpuTerrainLayer";
+import { createAvalanchePolygons, prepareAvalancheRegions, PreparedAvalancheRegion } from "@/app/layers/avalancheLayers";
 // import { computeStuff } from "./MetaData";
 
 const generateBaseLayer = (baseMap: LayerType, threeDimensions: boolean) => {
@@ -39,45 +33,13 @@ const generateDataLayers = (
   return allLayers;
 };
 
-const generateShaderLayers = (
-  activeShaders: string[],
-  shaders: ShaderLayer[],
-  threeDimensions: boolean
-) => {
-  return activeShaders.map((id) => {
-    const shader = shaders.find((shader) => shader.id === id);
-    if (!shader) return undefined;
-    const shaderProps: { [key: string]: number } = {};
-    Object.keys(shader.sliders).forEach((key) => {
-      shaderProps[key] = shader.sliders[key].value;
-    });
-
-    return shaderTilelayer({
-      threeDimensions,
-      id: shader.id,
-      minZoom: shader.meta.minZoom,
-      maxZoom: shader.meta.maxZoom,
-      data: shader.url,
-      shaderProps,
-      visible: shader.active,
-      shader: shaderLookup[shader.id],
-    });
-  });
-};
-
 const MapComponent = () => {
   const { map, dispatch } = useMapContext();
   const deckRef = useRef<DeckGLRef<MapView>>(null);
   const [deckDevice, setDeckDevice] = useState<Device | null>(null);
-  const [avalancheState, setAvalancheState] = useState<{
-    threeDimensions: boolean;
-    layers: Layer[];
-    forecastRegions: PreparedAvalancheRegion[];
-  }>({
-    threeDimensions: false,
-    layers: [],
-    forecastRegions: [],
-  });
+  const [forecastRegions, setForecastRegions] = useState<
+    PreparedAvalancheRegion[]
+  >([]);
   const [viewState, setViewState] = useState(map.viewState); // stable component state
   const latestViewState = useRef(map.viewState); // track all updates
 
@@ -103,55 +65,40 @@ const MapComponent = () => {
 
   useEffect(() => {
     if (!deckDevice || !map.avalancheLayer.active) {
+      setForecastRegions([]);
       return;
     }
 
     const controller = new AbortController();
-    const layers = async () => {
-      try {
-        if (map.threeDimensions) {
-          const forecastRegions = await prepareAvalancheRegions({
-            device: deckDevice,
-            avalancheLayer: map.avalancheLayer,
-            forecast: map.forecast,
-            signal: controller.signal,
-          });
 
-          if (!controller.signal.aborted) {
-            setAvalancheState({
-              threeDimensions: true,
-              layers: createAvalanchePolygons(forecastRegions, true),
-              forecastRegions,
-            });
-          }
-          return;
-        }
-
-        const data = await generateAvalancheLayers({
-          threeDimensions: false,
-          device: deckDevice,
-          avalancheLayer: map.avalancheLayer,
-          forecast: map.forecast,
-          signal: controller.signal,
-        });
-
+    prepareAvalancheRegions({
+      device: deckDevice,
+      avalancheLayer: map.avalancheLayer,
+      forecast: map.forecast,
+      signal: controller.signal,
+    })
+      .then((regions) => {
         if (!controller.signal.aborted) {
-          setAvalancheState({
-            threeDimensions: false,
-            layers: data,
-            forecastRegions: [],
-          });
+          setForecastRegions(regions);
         }
-      } catch (error) {
-        if (!controller.signal.aborted) throw error;
-      }
-    };
-    layers();
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          console.error(
+            "Failed to prepare avalanche regions",
+            error
+          );
+        }
+      });
 
     return () => {
       controller.abort();
     };
-  }, [map.threeDimensions, deckDevice, map.avalancheLayer, map.forecast]);
+  }, [
+    deckDevice,
+    map.avalancheLayer,
+    map.forecast,
+  ]);
 
   const threedController = new MapView({
     controller: {
@@ -171,32 +118,42 @@ const MapComponent = () => {
     return [...generateDataLayers(map.activeLayers, map.threeDimensions)];
   }, [map.activeLayers, map.threeDimensions]);
 
-  const shaderLayers = useMemo(() => {
-    if (map.threeDimensions) return [];
-    return generateShaderLayers(
-      map.activeShaders,
-      map.shaderLayers,
+  const avalanchePolygons = useMemo(() => {
+    if (!map.avalancheLayer.active) return [];
+
+    return createAvalanchePolygons(
+      forecastRegions,
       map.threeDimensions
     );
-  }, [map.activeShaders, map.shaderLayers, map.threeDimensions]);
+  }, [
+    forecastRegions,
+    map.threeDimensions,
+    map.avalancheLayer.active,
+  ]);
 
   const terrainLayer = useMemo(() => {
     return createGpuTerrainLayer({
+      threeDimensions: map.threeDimensions,
       minZoom: map.meta.minZoom,
       activeShaders: map.activeShaders,
       shaderLayers: map.shaderLayers,
       avalancheLayer: map.avalancheLayer,
-      forecastRegions: avalancheState.threeDimensions
-        ? avalancheState.forecastRegions
-        : [],
+      forecastRegions,
     });
   }, [
+    map.threeDimensions,
     map.meta.minZoom,
     map.activeShaders,
     map.shaderLayers,
     map.avalancheLayer,
-    avalancheState,
+    forecastRegions,
   ]);
+
+  const showGpuTerrain =
+    map.threeDimensions ||
+    map.activeShaders.includes("gpuSlope") ||
+    map.activeShaders.includes("gpuAvalanche") ||
+    map.avalancheLayer.active;
 
 
   // console.log([
@@ -237,22 +194,18 @@ const MapComponent = () => {
       layers={[
         ...baseLayers,
         ...dataLayers,
-        ...(map.threeDimensions ? [terrainLayer] : []),
-        ...shaderLayers,
-        ...(map.avalancheLayer.active &&
-        avalancheState.threeDimensions === map.threeDimensions
-          ? avalancheState.layers
-          : []),
+        ...(showGpuTerrain ? [terrainLayer] : []),
+        ...avalanchePolygons,
         UserLayer({
           lng: map.user.position.longitude,
           lat: map.user.position.latitude,
         }),
       ]}
-       onAfterRender={() => {
+      onAfterRender={() => {
         // Turn on to debug layers
 
         // const allLayers = deckRef.current?.deck?.layerManager?.getLayers() ?? [];
-        
+
         // // Primitive layers (non-composite) that are visible
         // const drawn = allLayers.filter(
         //   (layer) => !layer.isComposite && layer.props.visible
@@ -267,7 +220,7 @@ const MapComponent = () => {
         //     loaded: l.isLoaded,
         //   }))
         // );
-     }}
+      }}
       widgets={[
         new ZoomWidget({}),
         new CompassWidget({}),
