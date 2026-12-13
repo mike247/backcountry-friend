@@ -1,12 +1,9 @@
-export const ELEVATION_DECODER = {
-  rScaler: 6553.6,
-  gScaler: 25.6,
-  bScaler: 0.1,
-  offset: -10000.0,
-};
-
 export const linzUrlBuilder = (layerId: string) => {
   return `/api/maps/topo?x={x}&y={y}&z={z}&layerId=${layerId}`;
+};
+
+export const mapterhornUrlBuilder = () => {
+  return `/api/maps/terrain?z={z}&y={y}&x={x}`;
 };
 
 export const maptilerUrlBuilder = (

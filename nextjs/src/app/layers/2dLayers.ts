@@ -1,7 +1,6 @@
 import { BitmapLayer, TileLayer } from "deck.gl";
 import { Layer as LayerType } from "@/reducers/state";
 import { _TerrainExtension as TerrainExtension } from "@deck.gl/extensions";
-import { LayoutRouter } from "next/dist/build/templates/app-page";
 
 export const createTileLayer = (layer: LayerType, threeDimensions: boolean) => {
   return new TileLayer({
@@ -21,7 +20,7 @@ export const createTileLayer = (layer: LayerType, threeDimensions: boolean) => {
       const { boundingBox } = props.tile;
 
       return new BitmapLayer(props, {
-        id: `${props.id}-${threeDimensions ? '3d' : '2d'}`, // Forces fresh BitmapLayer instance using cached props.data
+        id: `${props.id}-${threeDimensions ? "3d" : "2d"}`,
         data: undefined,
         image: props.data,
         bounds: [

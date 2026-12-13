@@ -86,8 +86,6 @@ class LocateWidget extends Widget<LocateWidgetProps> {
         () => {},
         { maximumAge: 60 * 1000 }
       );
-    } else {
-      // do something useful
     }
   }
 }

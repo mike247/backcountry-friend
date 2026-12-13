@@ -47,7 +47,6 @@ export const getForecast = async () => {
         })
       ) {
         const existing = acc.find((f) => f.regionId === forecast.regionId);
-        // acc.push(forecast);
         if (existing) {
           if (new Date(existing.created) < new Date(forecast.created)) {
             acc = acc.filter((f) => f.regionId !== forecast.regionId);

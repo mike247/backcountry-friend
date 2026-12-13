@@ -12,14 +12,14 @@ export interface Forecast {
   metserviceForecastLink: string;
 }
 
-export interface AltitudeDanger {
+interface AltitudeDanger {
   rating: number;
   description: string;
   altitudeFrom?: number;
   altitudeTo?: number;
 }
 
-export interface AvalancheDanger {
+interface AvalancheDanger {
   priority: string;
   priority_level: number;
   description: string;
@@ -31,33 +31,32 @@ export interface AvalancheDanger {
   aspects: AvalancheAspects;
 }
 
-export interface AvalancheTime {
+interface AvalancheTime {
   start: string; // e.g., "00:00:00"
   end: string; // e.g., "00:00:00"
   isAllDay: boolean;
 }
 
-export interface AvalancheCharacter {
+interface AvalancheCharacter {
   title: string;
   iconUrl: string;
 }
 
-export interface AvalancheAspects {
+interface AvalancheAspects {
   [key: string]: AspectDirections;
 }
 
-export interface AspectDirections {
+interface AspectDirections {
   [direction: string]: number; // e.g., "n", "ne", "e", "se", "s", etc.
 }
 
-export interface AdditionalInformation {
+interface AdditionalInformation {
   title: string;
   content: string | null;
   icon: string;
   forecastImages?: ForecastImage[];
 }
 
-export interface ForecastImage {
-  // Define if structure is known; placeholder for now
+interface ForecastImage {
   [key: string]: string;
 }

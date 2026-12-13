@@ -34,8 +34,6 @@ const MapControl = () => {
         type: "updateActiveBaseLayer",
         payload: {
           layer: layer,
-          // baseLayer: key as keyof typeof map.baseLayers,
-          // active: !layer.active,
         },
       },
       map.activeBase.id === layer.id

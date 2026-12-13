@@ -17,9 +17,7 @@ import {
   AvalancheUniformProps,
 } from "../shaders/uniforms";
 import { PreparedAvalancheRegion } from "./avalancheLayers";
-
-const MAPTERHORN_ELEVATION_URL =
-  "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp";
+import { mapterhornUrlBuilder } from "@/reducers/utils";
 
 const MAPTERHORN_ELEVATION_DECODER = {
   rScaler: 256,
@@ -609,6 +607,8 @@ export const createGpuTerrainLayer = ({
     forecastOpacity: avalancheLayer.sliders.opacity.value,
   };
 
+  console.log(mapterhornUrlBuilder())
+
   return new GpuTerrainLayer({
     id: "gpu-terrain",
     threeDimensions,
@@ -617,8 +617,8 @@ export const createGpuTerrainLayer = ({
     tileSize: 512,
     meshMaxError: 4,
     elevationDecoder: MAPTERHORN_ELEVATION_DECODER,
-    elevationData: MAPTERHORN_ELEVATION_URL,
-    texture: MAPTERHORN_ELEVATION_URL,
+    elevationData: mapterhornUrlBuilder(),
+    texture: mapterhornUrlBuilder(),
     wireframe: false,
     opacity: 1,
     operation: threeDimensions ? "terrain" : "draw",

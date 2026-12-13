@@ -91,15 +91,6 @@ function createMaskTexture(
   return texturePromise;
 }
 
-function getMetersPerPixel(latitude: number, zoom: number): number {
-  const earthCircumference = 40075016.686;
-  return (
-    (earthCircumference * Math.cos((latitude * Math.PI) / 180)) /
-    (Math.pow(2, zoom) * 512)
-  );
-}
-
-
 const likelihoodColor: {
   0: [number, number, number];
   1: [number, number, number];
