@@ -16,5 +16,7 @@ export const useMapContext = () => {
       "You're attempting to access MapContext outside of the context provider"
     );
   }
+  console.log(state.map.activeShaders)
+  console.log(state.map.avalancheLayer)
   return state;
 };
