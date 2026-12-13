@@ -1,31 +1,124 @@
-import { PolygonLayer } from "deck.gl";
+import { PolygonLayer, TileLayer } from "deck.gl";
+import { COORDINATE_SYSTEM } from "@deck.gl/core";
 import { _TerrainExtension as TerrainExtension } from "@deck.gl/extensions";
-import { Device } from "@luma.gl/core";
-import { shaderTilelayer } from "./shaderTileLayer";
-import { AvalancheLayer } from "@/reducers/state";
+import { Device, Texture } from "@luma.gl/core";
+import { lngLatToWorld } from "@math.gl/web-mercator";
+import { AvalancheLayer, AvalancheRegion } from "@/reducers/state";
 import shaderLookup from "../shaders/shaderLookup";
 import { Forecast } from "@/reducers/forecastTypes";
 import { AvalancheUniformProps } from "../shaders/uniforms";
+import { CustomBitmapLayer } from "./customBitmapLayer";
+import { slopeModule } from "../shaders/slopeShader";
 
-function loadImage(src: string): Promise<HTMLImageElement> {
+type TileImage = {
+  width: number;
+  height: number;
+};
+
+type PreparedRegion = {
+  region: AvalancheRegion;
+  texture: Texture;
+  avalancheUniforms: AvalancheUniformProps;
+  maximumLikelihood: 0 | 1 | 2 | 3 | 4 | 5;
+};
+
+type TextureCacheEntry = {
+  promise: Promise<Texture>;
+  signal?: AbortSignal;
+};
+
+const maskTextureCache = new WeakMap<
+  Device,
+  Map<string, TextureCacheEntry>
+>();
+
+function loadImage(
+  src: string,
+  signal?: AbortSignal
+): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image();
+
+    const cleanup = () => signal?.removeEventListener("abort", handleAbort);
+    const handleAbort = () => {
+      cleanup();
+      image.src = "";
+      reject(new DOMException("Image load aborted", "AbortError"));
+    };
+
+    if (signal?.aborted) {
+      handleAbort();
+      return;
+    }
+
+    image.onload = () => {
+      cleanup();
+      resolve(image);
+    };
+    image.onerror = (error) => {
+      cleanup();
+      reject(error);
+    };
+    signal?.addEventListener("abort", handleAbort, { once: true });
     image.src = src;
-    image.onload = () => resolve(image);
-    image.onerror = reject;
   });
 }
 
-async function createMaskTexture(device: Device, src: string) {
-  const image = await loadImage(src);
+function createMaskTexture(
+  device: Device,
+  src: string,
+  signal?: AbortSignal
+): Promise<Texture> {
+  let deviceTextures = maskTextureCache.get(device);
+  if (!deviceTextures) {
+    deviceTextures = new Map();
+    maskTextureCache.set(device, deviceTextures);
+  }
 
-  const texture = device.createTexture({
-    data: image,
-    width: image.naturalWidth,
-    height: image.naturalHeight,
+  const cachedTexture = deviceTextures.get(src);
+  if (cachedTexture && !cachedTexture.signal?.aborted) {
+    return cachedTexture.promise;
+  }
+
+  const texturePromise = loadImage(src, signal).then((image) => {
+    return device.createTexture({
+      data: image,
+      width: image.naturalWidth,
+      height: image.naturalHeight,
+    });
   });
 
-  return texture;
+  const cacheEntry = { promise: texturePromise, signal };
+  deviceTextures.set(src, cacheEntry);
+  texturePromise.then(
+    () => {
+      cacheEntry.signal = undefined;
+    },
+    () => {
+      if (deviceTextures.get(src) === cacheEntry) deviceTextures.delete(src);
+    }
+  );
+  return texturePromise;
+}
+
+function getMetersPerPixel(latitude: number, zoom: number): number {
+  const earthCircumference = 40075016.686;
+  return (
+    (earthCircumference * Math.cos((latitude * Math.PI) / 180)) /
+    (Math.pow(2, zoom) * 512)
+  );
+}
+
+function boundsIntersect(
+  tileBounds: [number, number, number, number],
+  maskBounds: [number, number, number, number]
+) {
+  return (
+    tileBounds[0] < maskBounds[2] &&
+    tileBounds[2] > maskBounds[0] &&
+    tileBounds[1] < maskBounds[3] &&
+    tileBounds[3] > maskBounds[1]
+  );
 }
 
 const likelihoodColor: {
@@ -91,64 +184,119 @@ const generateAvalancheLayers = async ({
   device,
   avalancheLayer,
   forecast,
+  signal,
 }: {
   threeDimensions: boolean;
   device: Device;
   avalancheLayer: AvalancheLayer;
   forecast: Forecast[];
+  signal?: AbortSignal;
 }) => {
   const shaderProps: { [key: string]: number } = {};
   Object.keys(avalancheLayer.sliders).forEach((key) => {
     shaderProps[key] = avalancheLayer.sliders[key].value;
   });
 
-  const layers = avalancheLayer.regions.map(async (region) => {
-    const regionForecast = forecast.find((f) => f.regionId === region.regionId);
-    const consolidatedForecast = consolidateForecasts(regionForecast);
-    const avalancheUniforms: AvalancheUniformProps = Object.keys(
-      consolidatedForecast
-    ).reduce(
-      (out, altitude) => {
-        const aspects = consolidatedForecast[altitude];
-        Object.keys(aspects).forEach((aspect) => {
-          const key = `${altitude}_${aspect}` as keyof Omit<
-            AvalancheUniformProps,
-            "ha_min" | "a_min"
-          >;
-          const likelihood = aspects[aspect] as 0 | 1 | 2 | 3 | 4 | 5;
-          const color = likelihoodColor[likelihood];
-          out[key] = color;
+  const preparedRegions: PreparedRegion[] = await Promise.all(
+    avalancheLayer.regions.map(async (region) => {
+      const regionForecast = forecast.find(
+        (item) => item.regionId === region.regionId
+      );
+      const consolidatedForecast = consolidateForecasts(regionForecast);
+      const avalancheUniforms: AvalancheUniformProps = Object.keys(
+        consolidatedForecast
+      ).reduce(
+        (out, altitude) => {
+          const aspects = consolidatedForecast[altitude];
+          Object.keys(aspects).forEach((aspect) => {
+            const key = `${altitude}_${aspect}` as keyof Omit<
+              AvalancheUniformProps,
+              "ha_min" | "a_min"
+            >;
+            const likelihood = aspects[aspect] as 0 | 1 | 2 | 3 | 4 | 5;
+            const color = likelihoodColor[likelihood];
+            out[key] = color;
+          });
+
+          return out;
+        },
+        {
+          ha_min: regionForecast?.altitudeDanger[0].altitudeFrom ?? 0,
+          a_min: regionForecast?.altitudeDanger[1].altitudeFrom ?? 0,
+        } as AvalancheUniformProps
+      );
+
+      const max = Math.max(
+        ...Object.values(consolidatedForecast).flatMap((aspect) =>
+          Object.values(aspect)
+        )
+      ) as 0 | 1 | 2 | 3 | 4 | 5;
+
+      return {
+        region,
+        texture: await createMaskTexture(device, region.mask, signal),
+        avalancheUniforms,
+        maximumLikelihood: max,
+      };
+    })
+  );
+
+  const shader = shaderLookup[avalancheLayer.id](shaderProps);
+  const terrainExtensions = threeDimensions ? [new TerrainExtension()] : [];
+  const terrain = new TileLayer<TileImage>({
+    id: `${avalancheLayer.id}-terrain-${threeDimensions}`,
+    data: avalancheLayer.url,
+    minZoom: avalancheLayer.meta.minZoom,
+    maxZoom: avalancheLayer.meta.maxZoom,
+    opacity: 1,
+    tileSize: 512,
+    visible: avalancheLayer.active,
+    extensions: terrainExtensions,
+    renderSubLayers: ({ tile, data, id }) => {
+      if (!data) return null;
+
+      const { boundingBox } = tile;
+      const [[, minLatitude], [, maxLatitude]] = boundingBox;
+      const centerLatitude = (minLatitude + maxLatitude) / 2;
+      const metersPerPixel = getMetersPerPixel(centerLatitude, tile.zoom);
+      const tileBounds: [number, number, number, number] = [
+        ...lngLatToWorld(boundingBox[0]),
+        ...lngLatToWorld(boundingBox[1]),
+      ];
+
+      return preparedRegions
+        .filter(({ region }) => boundsIntersect(tileBounds, region.maskBounds))
+        .map(({ region, texture, avalancheUniforms }) => {
+          return new CustomBitmapLayer({
+            id: `${id}-${region.id}`,
+            _imageCoordinateSystem: COORDINATE_SYSTEM.CARTESIAN,
+            image: data,
+            extensions: terrainExtensions,
+            customUniforms: {
+              pixelSize: [metersPerPixel, metersPerPixel],
+              textureSize: [data.width, data.height],
+              opacity: shaderProps.opacity,
+              cutoffElevation: shaderProps.cutoffElevation,
+              cutoffAngle: shaderProps.cutoffAngle,
+              tileBounds,
+              maskBounds: region.maskBounds,
+            },
+            avalancheUniforms,
+            texture,
+            bounds: [
+              boundingBox[0][0],
+              boundingBox[0][1],
+              boundingBox[1][0],
+              boundingBox[1][1],
+            ],
+            module: slopeModule,
+            shader,
+          });
         });
+    },
+  });
 
-        return out;
-      },
-      {
-        ha_min: regionForecast?.altitudeDanger[0].altitudeFrom ?? 0,
-        a_min: regionForecast?.altitudeDanger[1].altitudeFrom ?? 0,
-      } as AvalancheUniformProps
-    );
-
-    const maskTexture = await createMaskTexture(device, region.mask);
-    const shader = shaderTilelayer({
-      threeDimensions,
-      id: region.id,
-      minZoom: avalancheLayer.meta.minZoom,
-      maxZoom: avalancheLayer.meta.maxZoom,
-      data: avalancheLayer.url,
-      shaderProps,
-      visible: avalancheLayer.active,
-      shader: shaderLookup[avalancheLayer.id],
-      texture: maskTexture,
-      maskBounds: region.maskBounds,
-      avalancheUniforms,
-    });
-
-    const max = Math.max(
-      ...Object.values(consolidatedForecast).flatMap((aspect) =>
-        Object.values(aspect)
-      )
-    );
-
+  const polygons = preparedRegions.map(({ region, maximumLikelihood }) => {
     const polygon = new PolygonLayer<{
       points: [longitude: number, latitude: number][];
     }>({
@@ -159,21 +307,21 @@ const generateAvalancheLayers = async ({
         },
       ],
       getPolygon: (d) => d.points,
-      getLineColor: likelihoodColor[max as 0 | 1 | 2 | 3 | 4 | 5].map(
-        (col) => col * 256
+      getLineColor: likelihoodColor[maximumLikelihood].map(
+        (color) => color * 255
       ) as [number, number, number], // TODO Tidy up types
       filled: false,
       getLineWidth: 5,
       stroked: true,
       lineWidthUnits: "pixels",
-      extensions: threeDimensions ? [new TerrainExtension()] : [],
+      extensions: terrainExtensions,
       opacity: 1.0,
     });
 
-    return [shader, polygon];
+    return polygon;
   });
 
-  return (await Promise.all(layers)).flat();
+  return [terrain, ...polygons];
 };
 
 export default generateAvalancheLayers;

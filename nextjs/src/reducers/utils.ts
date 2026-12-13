@@ -6,7 +6,7 @@ export const ELEVATION_DECODER = {
 };
 
 export const linzUrlBuilder = (layerId: string) => {
-  return `/api/maps/topo?s={s}&x={x}&y={y}&z={z}&layerId=${layerId}`;
+  return `/api/maps/topo?x={x}&y={y}&z={z}&layerId=${layerId}`;
 };
 
 export const maptilerUrlBuilder = (

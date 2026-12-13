@@ -117,19 +117,31 @@ const MapComponent = () => {
   });
 
   useEffect(() => {
-    if (deckDevice) {
-      const layers = async () => {
+    if (!deckDevice || !map.avalancheLayer.active) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const layers = async () => {
+      try {
         const data = await generateAvalancheLayers({
           threeDimensions: map.threeDimensions,
           device: deckDevice,
           avalancheLayer: map.avalancheLayer,
           forecast: map.forecast,
+          signal: controller.signal,
         });
 
-        setAvalancheLayers(data);
-      };
-      layers();
-    }
+        if (!controller.signal.aborted) setAvalancheLayers(data);
+      } catch (error) {
+        if (!controller.signal.aborted) throw error;
+      }
+    };
+    layers();
+
+    return () => {
+      controller.abort();
+    };
   }, [map.threeDimensions, deckDevice, map.avalancheLayer, map.forecast]);
 
   const threedController = new MapView({
