@@ -47,6 +47,7 @@ const shaderLookup: {
 
     
           void main() {
+              fragColor = vec4(0.0);
               vec2 flippedTexCoord = vec2(vTexCoord.x, 1.0 - vTexCoord.y);
               vec2 worldPos = mix(custom.tileBounds.xy, custom.tileBounds.zw, flippedTexCoord);
               vec2 maskUV = (worldPos - custom.maskBounds.xy) / (custom.maskBounds.zw - custom.maskBounds.xy);
@@ -114,6 +115,9 @@ const shaderLookup: {
                 }
 
               }
+
+              geometry.uv = vTexCoord;
+              DECKGL_FILTER_COLOR(fragColor, geometry);
           }`;
   },
   gpuSlope: () => {
@@ -142,6 +146,9 @@ const shaderLookup: {
                     fragColor = slopeColor(slope, zc);
 
                     // fragColor = vec4(vec3(zc / 3000.0), 1.0); // Normalize to 0–1 for 0–3000m
+
+                    geometry.uv = vTexCoord;
+                    DECKGL_FILTER_COLOR(fragColor, geometry);
                 }
         
             `;
@@ -175,6 +182,9 @@ const shaderLookup: {
                     fragColor = avalancheColor(slope, zc);
 
                     // fragColor = vec4(vec3(zc / 3000.0), 1.0); // Normalize to 0–1 for 0–3000m
+
+                    geometry.uv = vTexCoord;
+                    DECKGL_FILTER_COLOR(fragColor, geometry);
                 }
         
             `;

@@ -1,4 +1,3 @@
-import { LatLngTuple } from "leaflet";
 import { MapViewState } from "@deck.gl/core";
 import { linzUrlBuilder, maptilerUrlBuilder } from "./utils";
 import { mtCookMask, mtCookBounds, mtCookMaskBounds } from "@/regions/mtCook";
@@ -47,6 +46,8 @@ import {
 } from "@/regions/tongariro";
 import { nelsonBounds, nelsonMask, nelsonMaskBounds } from "@/regions/nelson";
 import { Forecast } from "./forecastTypes";
+
+export type LatLngTuple = [latitude: number, longitude: number];
 
 const baseMapMeta = {
   crossOrigin: true,

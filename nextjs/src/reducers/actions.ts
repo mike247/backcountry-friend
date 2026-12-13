@@ -1,6 +1,5 @@
 import { MapViewState } from "deck.gl";
-import { initialMap, Layer } from "./state";
-import { LatLngTuple } from "leaflet";
+import { initialMap, Layer, LatLngTuple } from "./state";
 
 export type Action =
   | {
